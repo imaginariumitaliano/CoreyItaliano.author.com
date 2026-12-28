@@ -2,7 +2,7 @@
 
 Official website for science fiction author **Corey Italiano**, featuring the Dova Sku Series and companion app. Built with plain HTML and CSS — no frameworks, no build tools, no dependencies.
 
-**Live site:** [coreyitaliano.com](https://coreyitaliano.com)
+**Live site:** [corey-italiano.com](https://corey-italiano.com)
 
 ---
 

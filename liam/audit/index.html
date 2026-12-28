@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liam — security review</title>
+<meta name="description" content="A three-round security review of Liam. What the first round found, what the second round found in the first round's fixes, and why the second one is the part worth reading.">
+<!-- Unlisted by design, same pattern as /liam/ and /portfolio -- shared only
+     by direct link, not reachable from any site nav and not meant to turn
+     up in search. See /liam/index.html's own comment for the reasoning;
+     identical here. -->
+<meta name="robots" content="noindex, nofollow">
+<meta property="og:type" content="article">
+<meta property="og:title" content="I audited my own fix, and found I'd broken the guarantee that mattered">
+<meta property="og:description" content="A three-round security review of Liam. What the first round found, what the second round found in the first round's fixes, and why the second one is the part worth reading.">
+<meta property="og:url" content="https://corey-italiano.com/liam/audit/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ground:#E6E8E3;
+    --ground-2:#F1F2EE;
+    --ink:#15191C;
+    --ink-2:#5B646A;
+    --ink-3:#8A9298;
+    --accent:#1F3A5F;
+    --signal:#C8761A;
+    --rule:#C9CDC6;
+    --maxw:68rem;
+    --proseW:42rem;
+  }
+
+  @media (prefers-color-scheme: dark){
+    :root{
+      --ground:#15171A;
+      --ground-2:#1C1F23;
+      --ink:#ECEDEA;
+      --ink-2:#9BA3A8;
+      --ink-3:#6E767C;
+      --accent:#6E9BD1;
+      --signal:#D9873A;
+      --rule:#2E3338;
+    }
+  }
+
+  *{box-sizing:border-box;}
+  html{-webkit-text-size-adjust:100%;}
+
+  body{
+    margin:0;
+    background:var(--ground);
+    color:var(--ink);
+    font-family:"Source Serif 4",Georgia,serif;
+    font-size:1.0625rem;
+    line-height:1.65;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  a{color:var(--accent);text-decoration:none;border-bottom:1px solid rgba(31,58,95,.3);}
+  a:hover{border-bottom-color:var(--accent);}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:2px;}
+
+  code{
+    font-family:"SF Mono",Menlo,Consolas,monospace;font-size:.875em;
+    background:var(--ground-2);padding:.1em .35em;border-radius:3px;
+  }
+
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 2rem;}
+  .prose{max-width:var(--proseW);}
+
+  .masthead{
+    display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:baseline;
+    justify-content:space-between;padding:2.25rem 0 0;
+  }
+  .wordmark{font-family:Archivo,system-ui,sans-serif;font-weight:700;font-size:1rem;letter-spacing:.01em;margin:0;}
+  .masthead nav{font-family:Archivo,system-ui,sans-serif;font-size:.875rem;font-weight:500;display:flex;gap:1.5rem;flex-wrap:wrap;}
+  .masthead nav a{border-bottom-color:rgba(31,58,95,.25);}
+
+  .hero{padding:4.5rem 0 1rem;}
+  .kicker{
+    font-family:Archivo,system-ui,sans-serif;font-weight:600;font-size:.8125rem;
+    letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin:0 0 1rem;
+  }
+  .hero h1{
+    font-family:Archivo,system-ui,sans-serif;font-weight:600;
+    font-size:clamp(2.1rem,5.4vw,3.4rem);line-height:1.05;letter-spacing:-.02em;
+    margin:0 0 1.5rem;max-width:22ch;
+  }
+  .standfirst{max-width:48ch;font-size:1.1875rem;color:var(--ink-2);margin:0 0 1rem;}
+  .meta-line{font-family:Archivo,system-ui,sans-serif;font-size:.8125rem;color:var(--ink-3);margin:0 0 3rem;}
+
+  article{padding-bottom:5rem;}
+
+  .section{padding:3rem 0;border-top:1px solid var(--rule);}
+  .section:first-of-type{border-top:0;}
+  .section h2{
+    font-family:Archivo,system-ui,sans-serif;font-weight:600;font-size:1.5rem;
+    letter-spacing:-.01em;margin:0 0 1.25rem;display:flex;align-items:baseline;gap:.75rem;
+  }
+  .section h2 .num{color:var(--ink-3);font-weight:500;font-size:1rem;}
+  .section p{margin:0 0 1.15rem;}
+  .section p:last-child{margin-bottom:0;}
+  .section h3{
+    font-family:Archivo,system-ui,sans-serif;font-size:.9375rem;font-weight:600;
+    color:var(--ink-2);margin:1.75rem 0 .5rem;
+  }
+
+  .callout{
+    margin:1.5rem 0 0;padding:1rem 1.25rem;background:var(--ground-2);
+    border-left:2px solid var(--signal);font-size:.9375rem;
+  }
+  .callout p{margin:0;}
+  .callout p + p{margin-top:.75rem;}
+  .callout h3{margin-top:0;}
+
+  ul.limits{margin:0;padding:0;list-style:none;max-width:var(--proseW);}
+  ul.limits li{
+    padding:1rem 0;border-top:1px solid var(--rule);
+  }
+  ul.limits li:first-child{border-top:0;padding-top:0;}
+  ul.limits strong{font-family:Archivo,system-ui,sans-serif;font-weight:600;font-size:.9375rem;}
+
+  .contact{padding:4rem 0 5rem;border-top:1px solid var(--rule);}
+  .contact p{
+    font-family:Archivo,system-ui,sans-serif;font-size:clamp(1.15rem,2.6vw,1.5rem);
+    font-weight:500;letter-spacing:-.01em;margin:0 0 1.25rem;max-width:30ch;line-height:1.3;
+  }
+  .contact ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.75rem 2rem;font-family:Archivo,system-ui,sans-serif;font-size:.9375rem;}
+
+  @media (max-width:46rem){
+    .wrap{padding:0 1.35rem;}
+    .hero{padding:3rem 0 1rem;}
+    .section{padding:2.25rem 0;}
+    .section h2{font-size:1.3125rem;}
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap masthead">
+  <p class="wordmark">Corey Italiano</p>
+  <nav>
+    <a href="mailto:paisanitaliano@gmail.com">paisanitaliano@gmail.com</a>
+    <a href="https://github.com/imaginariumitaliano">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <p class="kicker">Engineering write-up</p>
+    <h1>I audited my own fix, and found I'd broken the guarantee that mattered.</h1>
+    <p class="standfirst">A three-round security review of Liam, the personal AI assistant I built and run. What the first round found, what the second round found in the first round's fixes, and why the second one is the part worth reading.</p>
+    <p class="meta-line">December 2026 · Idaho Falls, Idaho · Referenced from the <a href="/portfolio/#liam">portfolio</a></p>
+  </section>
+
+  <article>
+
+    <section class="section" id="system">
+      <h2><span class="num">01</span> What the system is</h2>
+      <div class="prose">
+        <p>Liam is a personal AI assistant I built for my own work — manuscript editing, book marketing, drafting. It runs on my own machines over my own network. It is roughly 7,500 lines of Python across five modules: a FastAPI backend, a router that chooses between a locally hosted model and the Anthropic and OpenAI APIs, a memory layer, integrations for Google Drive and Docs, and a hub-and-worker split across two Macs.</p>
+        <p>It has one design promise that everything else is arranged around. Work I mark private stays on the device. It goes to the local model and it does not leave. That is the whole reason for running a local model at all — otherwise I would just call an API and skip the complexity.</p>
+        <p>Hold on to that promise. It is what round two is about.</p>
+      </div>
+    </section>
+
+    <section class="section" id="round-one">
+      <h2><span class="num">02</span> Round one: what a fresh read found</h2>
+      <div class="prose">
+        <p>I ran a full-codebase security review as three parallel agent reviews, then triaged and verified every finding myself. I want to be precise about the method, because the method is half the point: the agents did the reading, I did the deciding. Several findings were wrong or didn't matter. These are the ones that did.</p>
+      </div>
+      <ul class="limits">
+        <li><strong>Path traversal in the upload handler.</strong> The document upload route took the client-supplied filename and used it to build a path. <strong>Fix:</strong> confined to <code>Path(filename).name</code>.</li>
+        <li><strong>World-readable OAuth token.</strong> The Google Drive credential file was written with default permissions. Anything running as my user could read it. <strong>Fix:</strong> <code>chmod 600</code> on write, and on the file already sitting there.</li>
+        <li><strong>Non-constant-time auth comparison.</strong> The bearer token check compared strings with <code>==</code>, which returns early on the first wrong byte and leaks length and content through timing. <strong>Fix:</strong> a shared helper using <code>hmac.compare_digest</code>.</li>
+        <li><strong>The hub bound 0.0.0.0 in plaintext HTTP.</strong> The worker was carefully TLS-only. The hub — the always-on machine — was listening on every interface in the clear, contradicting the worker's own design. <strong>Fix:</strong> both roles now use the same dual-listener entry point; certificate paths are configurable per machine.</li>
+        <li><strong>Blocking calls inside async routes.</strong> Audio transcription and document upload were declared <code>async def</code> but did blocking work, stalling the entire event loop for every other request. <strong>Fix:</strong> converted to plain <code>def</code>, which FastAPI runs in a thread pool.</li>
+        <li><strong>Unlocked shared mutable state, in six places.</strong> Reading-session state and its position file, document-viewer selection state, the heads-up display state, the auth lockout counters, the hub's worker registry, and a read-modify-write on project knowledge. All reachable from more than one thread. <strong>Fix:</strong> lock-protected.</li>
+        <li><strong>A backup that was lying in its own comment.</strong> The daily <code>rsync</code> backup had a comment describing it as incremental. It was copying everything, every day. <strong>Fix:</strong> <code>--link-dest</code> — and I verified it by comparing inodes rather than trusting the second comment as much as I'd trusted the first.</li>
+      </ul>
+    </section>
+
+    <section class="section" id="round-two">
+      <h2><span class="num">03</span> Round two: reviewing the fixes</h2>
+      <div class="prose">
+        <p>Round one also rewrote the router's fallback logic. Previously only one route degraded gracefully when a backend failed; now every route falls back to another, so a failed model returns an answer instead of an error. Strictly better, obviously.</p>
+        <p>So before shipping, I ran a second round whose only job was to review round one's fixes. That round found this:</p>
+      </div>
+
+      <div class="callout">
+        <h3>Critical regression — introduced by the fix</h3>
+        <p>The new fallback chain did not check the <code>private</code> flag. A request marked private, meant to stay on the device, would go to the local model as intended — and if that model failed, the new chain would quietly hand it to Claude or ChatGPT instead. The fallback worked exactly as designed. What it was falling back <em>to</em> was the thing the whole architecture existed to prevent.</p>
+        <p>Nobody would have noticed. There is no error. The user gets a good answer, slightly slower. The only way to see it is to know what the system promised and go looking for the path where it stops being true.</p>
+        <p>The fix is one condition: private requests pin to local and do not fall back at all. If the local model is down, a private request fails, loudly, which is the correct behaviour.</p>
+      </div>
+
+      <div class="prose" style="margin-top:2rem">
+        <p>Three other things surfaced in the same round, all of them problems <em>created</em> by round one's fixes:</p>
+      </div>
+      <ul class="limits">
+        <li><strong>A startup check that could refuse to start.</strong> The new "don't run without an auth token" guard tested whether certificate files existed, not whether the network was actually connected. During a brief outage it would hard-refuse to boot. <strong>Fix:</strong> a shared helper that asks the real question, used identically everywhere.</li>
+        <li><strong>A crash-restart cap that never decayed.</strong> Round one capped automatic restarts at three to stop a crash loop. But the counter never reset, so three unrelated crashes spread over weeks of uptime would permanently disable auto-restart. <strong>Fix:</strong> the count decays after ten minutes of healthy running.</li>
+        <li><strong>A <code>None</code> reply counted as success.</strong> A backend returning nothing was treated as a successful answer, which could surface a stale unrelated exception instead of the real failure. <strong>Fix:</strong> <code>None</code> and non-string replies are failures inside the fallback loop.</li>
+      </ul>
+    </section>
+
+    <section class="section" id="round-three">
+      <h2><span class="num">04</span> Round three: the parts nobody had looked at yet</h2>
+      <div class="prose">
+        <p>Two rounds in, everything reviewed so far had been reviewed because it looked risky. So round three went at the areas that hadn't been read at all.</p>
+      </div>
+      <ul class="limits">
+        <li><strong>An endpoint that ran a client-supplied path.</strong> The open-file route passed a path from the client to <code>open</code> with nothing but an existence check. <strong>Fix:</strong> restricted to paths the system itself had just surfaced.</li>
+        <li><strong>An unlocked sync manifest.</strong> The Google Drive change-detection manifest was reachable from three concurrent routes with no lock. <strong>Fix:</strong> the whole sync operation is now atomic.</li>
+        <li><strong>Paths that depended on the working directory.</strong> Several constants resolved relative to wherever the process happened to start — fine when launched one way, broken when launched another. <strong>Fix:</strong> anchored to the repository root.</li>
+      </ul>
+    </section>
+
+    <section class="section" id="lessons">
+      <h2><span class="num">05</span> What I changed about how I work</h2>
+      <div class="prose">
+        <h3>A fix is a change, and changes need review.</h3>
+        <p>Round one's output felt finished. It was a list of real vulnerabilities, correctly identified, correctly patched. Had I shipped it there, I would have closed seven holes and opened the one that mattered most. The review of the fixes was not optional diligence; it found the worst defect of the entire exercise.</p>
+        <h3>Agents are good at finding, and indifferent to what you care about.</h3>
+        <p>Every round-one finding was legitimate. None of them knew that the private flag was the point of the architecture. A reviewer that doesn't hold your guarantees can't tell you when a fix violates one — which means the judgment has to stay with the person, and the person has to know what the system promises well enough to notice when it stops.</p>
+        <h3>Verify the fix, not just the bug.</h3>
+        <p>The backup had a comment claiming it was incremental, and the comment was false. I did not want the new comment to be equally decorative, so I compared inodes. That habit is cheap and it is the difference between fixed and believed-to-be-fixed.</p>
+        <h3>Tests should remember incidents, not chase coverage.</h3>
+        <p>The suite is 225 tests, 224 passing. Every file exists because something broke in live use, and each one cites the date it was confirmed. It is not a coverage number and it was never trying to be. It is a list of mistakes the system is not allowed to make twice.</p>
+      </div>
+    </section>
+
+    <section class="section" id="limits">
+      <h2><span class="num">06</span> What this isn't</h2>
+      <div class="prose">
+        <p>There is no CI pipeline, no linter configuration, and no dependency lockfile for the main application. That is a deliberate tradeoff for a single-user tool I maintain alone, not an oversight I'm hoping goes unnoticed — and it is the honest limit of what this write-up demonstrates. I also know of three modules that appear to be dead code with no callers anywhere. They are flagged rather than deleted, because I haven't yet confirmed that nothing reaches them.</p>
+        <p>The security findings here are the kind a careful review of a small codebase turns up. I'm not claiming they are exotic. The part I think is worth your attention is narrower and, I'd argue, harder: I shipped a regression into my own privacy guarantee while fixing something else, and I found it because I treated my own corrections as new code rather than as the end of the job.</p>
+      </div>
+    </section>
+
+  </article>
+
+  <section class="wrap contact">
+    <p>Questions about any of this, or want to see it work — email me.</p>
+    <ul>
+      <li><a href="mailto:paisanitaliano@gmail.com">paisanitaliano@gmail.com</a></li>
+      <li><a href="https://www.linkedin.com/in/corey-italiano">LinkedIn</a></li>
+      <li><a href="/liam/">Liam architecture notes</a></li>
+      <li><a href="/portfolio/">Back to the portfolio</a></li>
+    </ul>
+  </section>
+
+</main>
+
+</body>
+</html>
